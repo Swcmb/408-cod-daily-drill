@@ -179,8 +179,18 @@ def deformed_add(x: int, y: int, width: int = DEFAULT_WIDTH) -> tuple[str, str]:
 
 
 def deformed_sub(x: int, y: int, width: int = DEFAULT_WIDTH) -> tuple[str, str]:
-    """变形补码求 x − y，按 $[x-y]_补 = [x]_补 + [-y]_补$（规格 §4.4）。"""
-    return deformed_add(x, -y, width)
+    """变形补码求 x − y，按 $[x-y]_补 = [x]_补 + [-y]_补$（规格 §4.4）。
+
+    注意：**不能在原字长上直接算 $-y$** —— 当 $y = -2^{w-1}$ 时 $-y$ 越出补码值域
+    （补码的不对称点）。正确做法是在变形补码（双符号位）的位串上整体取反加一，
+    让加法器只按位模式工作。
+    """
+    da = _doubled(twos_encode(x, width))
+    dy = _doubled(twos_encode(y, width))
+    mask = (1 << (width + 1)) - 1
+    neg_dy = format((~int(dy, 2) + 1) & mask, f"0{width + 1}b")
+    res = format((int(da, 2) + int(neg_dy, 2)) & mask, f"0{width + 1}b")
+    return res, _overflow_of(res[:2])
 
 
 def deformed_decode(bits: str) -> int:
