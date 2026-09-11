@@ -8,9 +8,14 @@ venv/
 
 # 去重状态：含作者本机的出题记录，不入库
 progress.json
+progress.json.bak
+progress.json.tmp
 
 # 验证产物（20 天连跑），不入库；仅 papers/day001 作为样例入库
 papers/_verify/
+
+# 本地 agent 记忆
+.claude/
 
 # IDE
 .vscode/
