@@ -982,14 +982,14 @@ def gen_float_add(rng: random.Random) -> Item:
         f"求 $x + y$，写出对阶、求和、规格化、舍入的过程"
     )
     answer = (
-        f"1. **对阶**：阶差 {diff}（≤ 上限 {FLOAT_D_MAX_EXP_DIFF} ✓），"
+        f"- **对阶**：阶差 {diff}（≤ 上限 {FLOAT_D_MAX_EXP_DIFF} ✓），"
         f"小阶尾数右移 {diff} 位 → ${small_shifted}$\n"
-        f"2. **尾数求和**：${_mantissa_value(big_m)} + {small_shifted} = {summed}$\n"
-        f"3. **规格化**：${_normalize(exact)[0]} \\times 2^{{{_normalize(exact)[1]}}}$"
+        f"- **尾数求和**：${_mantissa_value(big_m)} + {small_shifted} = {summed}$\n"
+        f"- **规格化**：${_normalize(exact)[0]} \\times 2^{{{_normalize(exact)[1]}}}$"
         f"（待舍入值的 G={g} R={r} S={s}）\n"
-        f"4. **舍入**（就近舍入到偶数，按 G/R/S 判定表）→ ${mant}$\n"
-        f"5. **判溢出**：{gflag}\n"
-        f"   结果：**{_fmt_float(mant, e)}**"
+        f"- **舍入**（就近舍入到偶数，按 G/R/S 判定表）→ ${mant}$\n"
+        f"- **判溢出**：{gflag}\n"
+        f"  结果：**{_fmt_float(mant, e)}**"
     )
 
     def check() -> bool:
@@ -1083,13 +1083,13 @@ def _float_mul_div(rng: random.Random, op: str) -> Item:
         f"求 $x {op_symbol} y$，写出阶码运算、尾数运算、规格化、舍入的过程"
     )
     answer = (
-        f"1. **阶码运算**：教材式浮点无偏移量，直接{'相加' if op == 'mul' else '相减'}"
+        f"- **阶码运算**：教材式浮点无偏移量，直接{'相加' if op == 'mul' else '相减'}"
         f"，$e = {e1} {'+' if op == 'mul' else '−'} {e2} = {e_raw}$\n"
-        f"2. **尾数运算**：${_mantissa_value(m1)} {op_symbol} "
+        f"- **尾数运算**：${_mantissa_value(m1)} {op_symbol} "
         f"{_mantissa_value(m2)}$\n"
-        f"3. **规格化 + 舍入**（就近舍入到偶数）→ ${mant}$\n"
-        f"4. **判溢出**：{gflag}\n"
-        f"   结果：**{_fmt_float(mant, e)}**"
+        f"- **规格化 + 舍入**（就近舍入到偶数）→ ${mant}$\n"
+        f"- **判溢出**：{gflag}\n"
+        f"  结果：**{_fmt_float(mant, e)}**"
     )
 
     def check() -> bool:
