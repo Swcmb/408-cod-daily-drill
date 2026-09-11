@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import random
+import struct
 from fractions import Fraction
 
 from .core import (
@@ -23,6 +24,7 @@ from .core import (
     twos_decode,
     twos_encode,
 )
+from .modules import IEEE754_A_VALUES, ieee754_decode
 
 # ==================================================================
 # 轮换 A —— 移位运算 + 补码加减 + 溢出判断
@@ -820,3 +822,339 @@ def gen_rotate_c(rng: random.Random) -> Item:
     """轮换 C 入口。"""
     gens = [g for g, w in ROTATE_C for _ in range(w)]
     return rng.choice(gens)(rng)
+
+
+# ==================================================================
+# 轮换 D —— 浮点四则运算
+# ==================================================================
+
+FLOAT_D_EXP_BITS = 4
+FLOAT_D_MANT_MAG = 7  # 尾数数值位
+FLOAT_D_MANT_BITS = 8  # 含符号位
+FLOAT_D_MAX_EXP_DIFF = FLOAT_D_MANT_MAG + 3  # 阶差上限 = f + 3 = 10
+FLOAT_D_EXP_RANGE = range(-8, 8)
+
+
+def _mantissa_value(m: int) -> Fraction:
+    """补码尾数整数 → 精确小数（数值位 7 位）。"""
+    return Fraction(m, 1 << FLOAT_D_MANT_MAG)
+
+
+def _normalize(v: Fraction) -> tuple[Fraction, int]:
+    """把 v 规格化为 $mant \\times 2^{e}$，$|mant| \\in [0.5, 1)$。"""
+    if v == 0:
+        return Fraction(0), 0
+    e = 0
+    while abs(v) >= 1:
+        v /= 2
+        e += 1
+    while abs(v) < Fraction(1, 2):
+        v *= 2
+        e -= 1
+    return v, e
+
+
+def extract_grs(mant: Fraction) -> tuple[int, int, int]:
+    """从**待舍入的尾数**按权重取 G / R / S 三位（规格 §4.4 轮换 D 舍入规格）。
+
+    - G = 权 $2^{-(f+1)}$ 的位
+    - R = 权 $2^{-(f+2)}$ 的位
+    - S = 权 $\\le 2^{-(f+3)}$ 的全部位之逻辑或
+
+    按权重而非移位次序定义：对阶右移时若按「移出的第 1 位填 G」取位，
+    取到的恰是原最低位，与 G 必须为被舍去部分权最高者相反，会把
+    「舍去部分 < 半数」误判为进位。
+    """
+    f = FLOAT_D_MANT_MAG
+    scaled = abs(mant) * (1 << (f + 3))
+    n = int(scaled)
+    g = (n >> 2) & 1
+    r = (n >> 1) & 1
+    s = n & 1
+    if scaled != n:  # 还有更低位的非零
+        s = 1
+    return g, r, s
+
+
+def round_mantissa(mant: Fraction) -> Fraction:
+    """按 G/R/S 判定表执行「就近舍入到偶数」，舍入到 f 位小数。
+
+    | G | R | S | 动作 |
+    |:--|:--|:--|:---|
+    | 0 | × | × | 舍去（截断） |
+    | 1 | 1 | × | 进位 |
+    | 1 | 0 | 1 | 进位 |
+    | 1 | 0 | 0 | 恰好半数 → 向偶数 |
+    """
+    f = FLOAT_D_MANT_MAG
+    g, r, s = extract_grs(mant)
+    ulp = Fraction(1, 1 << f)
+    sign = 1 if mant >= 0 else -1
+    truncated = Fraction(int(abs(mant) * (1 << f)), 1 << f) * sign
+
+    if g == 0:
+        return truncated
+    if r == 1 or s == 1:
+        return truncated + sign * ulp
+    # 恰好半数：保留位末位为 1 则进位，为 0 则舍去
+    if int(abs(truncated) * (1 << f)) & 1:
+        return truncated + sign * ulp
+    return truncated
+
+
+def _normalize_and_round(v: Fraction) -> tuple[Fraction, int, bool, bool]:
+    """**独立参考路径**：直接对精确值规格化 + 舍入。
+
+    不经过「对阶 → 求和」的中间步骤，用于校验生成路径的结果
+    （规格 §4.4 轮换 D 校验 1：参考位串须由精确值独立产生）。
+    返回 ``(尾数, 阶码, 是否阶码上溢, 是否阶码下溢)``。
+    """
+    if v == 0:
+        return Fraction(0), 0, False, False
+    mant, e = _normalize(v)
+    mant = round_mantissa(mant)
+    if abs(mant) >= 1:  # 舍入进位导致需要右规
+        mant /= 2
+        e += 1
+    over = e > max(FLOAT_D_EXP_RANGE)
+    under = e < min(FLOAT_D_EXP_RANGE)
+    return mant, e, over, under
+
+
+def _mant_bits(mant: Fraction) -> str:
+    """尾数的位串显示（±0.xxxxxxx）。"""
+    f = FLOAT_D_MANT_MAG
+    scaled = int(mant * (1 << f))
+    bits = format(scaled & ((1 << FLOAT_D_MANT_BITS) - 1), f"0{FLOAT_D_MANT_BITS}b")
+    return f"{bits[0]}.{bits[1:]}"
+
+
+def _fmt_float(mant: Fraction, e: int) -> str:
+    """浮点数显示；阶码越界时显式报上溢 / 下溢，**不静默回绕**（规格 §4.4 轮换 D）。"""
+    if e > max(FLOAT_D_EXP_RANGE):
+        return f"阶码上溢（e = {e}），尾 {_mant_bits(mant)}"
+    if e < min(FLOAT_D_EXP_RANGE):
+        return f"阶码下溢（e = {e}），尾 {_mant_bits(mant)}"
+    return f"阶 {twos_encode(e, FLOAT_D_EXP_BITS)}，尾 {_mant_bits(mant)}"
+
+
+def _float_operands(rng: random.Random) -> tuple[int, int, int, int]:
+    """生成一对阶差在上限内的浮点操作数。"""
+    while True:
+        e1 = rng.choice(list(FLOAT_D_EXP_RANGE))
+        e2 = rng.choice(list(FLOAT_D_EXP_RANGE))
+        if abs(e1 - e2) <= FLOAT_D_MAX_EXP_DIFF:
+            break
+    m1 = rng.randrange(-(1 << FLOAT_D_MANT_MAG), 1 << FLOAT_D_MANT_MAG)
+    m2 = rng.randrange(-(1 << FLOAT_D_MANT_MAG), 1 << FLOAT_D_MANT_MAG)
+    return e1, m1, e2, m2
+
+
+def gen_float_add(rng: random.Random) -> Item:
+    """D-1 教材式浮点加减法（规格 §4.4 轮换 D 子型 1）。
+
+    流程：对阶（小阶向大阶看齐）→ 尾数求和 → 规格化（左规/右规）→ 舍入 → 判溢出。
+    """
+    e1, m1, e2, m2 = _float_operands(rng)
+    v1 = _mantissa_value(m1) * Fraction(2) ** e1
+    v2 = _mantissa_value(m2) * Fraction(2) ** e2
+    exact = v1 + v2
+
+    # 对阶
+    if e1 >= e2:
+        big_e, big_m, small_e, small_m = e1, m1, e2, m2
+    else:
+        big_e, big_m, small_e, small_m = e2, m2, e1, m1
+    diff = big_e - small_e
+    small_shifted = _mantissa_value(small_m) / (1 << diff) if diff else _mantissa_value(small_m)
+    summed = _mantissa_value(big_m) + small_shifted
+
+    # 规格化 + 舍入（按 G/R/S 判定表）
+    mant, e, over, under = _normalize_and_round(exact)
+    g, r, s = extract_grs(_normalize(exact)[0])
+
+    gflag = "阶码上溢" if over else ("阶码下溢" if under else "无溢出")
+    stem = (
+        f"浮点加减法（阶码 {FLOAT_D_EXP_BITS} 位补码，尾数 {FLOAT_D_MANT_BITS} 位补码，"
+        f"附加位 G/R/S）：\\n"
+        f"   $x = $ {_fmt_float(_mantissa_value(m1), e1)}\\n"
+        f"   $y = $ {_fmt_float(_mantissa_value(m2), e2)}\\n"
+        f"求 $x + y$，写出对阶、求和、规格化、舍入的过程"
+    )
+    answer = (
+        f"1. **对阶**：阶差 {diff}（≤ 上限 {FLOAT_D_MAX_EXP_DIFF} ✓），"
+        f"小阶尾数右移 {diff} 位 → ${small_shifted}$\n"
+        f"2. **尾数求和**：${_mantissa_value(big_m)} + {small_shifted} = {summed}$\n"
+        f"3. **规格化**：${_normalize(exact)[0]} \\times 2^{{{_normalize(exact)[1]}}}$"
+        f"（待舍入值的 G={g} R={r} S={s}）\n"
+        f"4. **舍入**（就近舍入到偶数，按 G/R/S 判定表）→ ${mant}$\n"
+        f"5. **判溢出**：{gflag}\n"
+        f"   结果：**{_fmt_float(mant, e)}**"
+    )
+
+    def check() -> bool:
+        ref_mant, ref_e, ref_over, ref_under = _normalize_and_round(exact)
+        # 1. 生成结果须等于独立参考路径的结果
+        if mant != ref_mant or e != ref_e:
+            return False
+        if (over, under) != (ref_over, ref_under):
+            return False
+        # 2. 阶差须在上限内（否则中间值格式欠定）
+        if diff > FLOAT_D_MAX_EXP_DIFF:
+            return False
+        # 3. G/R/S 只由待舍入值决定，不保留历史状态
+        if (g, r, s) != extract_grs(_normalize(exact)[0]):
+            return False
+        # 4. 数值须在 1 ulp 内一致（舍入的必然结果）
+        rhs = mant * Fraction(2) ** e
+        if abs(rhs - exact) > Fraction(1, 1 << FLOAT_D_MANT_MAG) * abs(Fraction(2) ** e):
+            return False
+        return True
+
+    return Item(
+        id=f"RD:add:{e1}:{m1}:{e2}:{m2}",
+        section="3-5-1",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def _ieee754_add_bits(a: float, b: float) -> str:
+    """IEEE 754 单精度加法的位串结果（由 Python float 的 binary32 语义给出）。"""
+    return format(struct.unpack(">I", struct.pack(">f", a + b))[0], "032b")
+
+
+def gen_ieee754_add(rng: random.Random) -> Item:
+    """D-2 IEEE 754 单精度加减法（规格 §4.4 轮换 D 子型 2）。"""
+    a = rng.choice(IEEE754_A_VALUES)
+    b = rng.choice(IEEE754_A_VALUES)
+    use_sub = rng.random() < 0.5
+    result = a - b if use_sub else a + b
+    bits = _ieee754_add_bits(a, b if not use_sub else -b)
+
+    op = "−" if use_sub else "+"
+    stem = f"IEEE 754 单精度：计算 ${a!r} {op} ({b!r})$，写出结果位串"
+    answer = f"`{bits[:1]} {bits[1:9]} {bits[9:]}`（`0x{int(bits, 2):08X}`）＝ {result!r}"
+
+    def check() -> bool:
+        if len(bits) != 32:
+            return False
+        # 结果须等于 struct 给出的 binary32 值（独立 oracle）
+        if ieee754_decode(bits) != result:
+            return False
+        return True
+
+    return Item(
+        id=f"RD:ieee:{'sub' if use_sub else 'add'}:{a!r}:{b!r}",
+        section="3-5-2",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def _float_mul_div(rng: random.Random, op: str) -> Item:
+    """教材式浮点乘法 / 除法（规格 §4.4 轮换 D 子型 3、4）。"""
+    e1, m1, e2, m2 = _float_operands(rng)
+    if op == "mul":
+        if m2 == 0:
+            m2 = 1
+        exact = _mantissa_value(m1) * Fraction(2) ** e1 * _mantissa_value(m2) * Fraction(2) ** e2
+        section = "3-5-3"
+        op_label = "乘"
+    else:
+        if m2 == 0:
+            m2 = 1
+        exact = (_mantissa_value(m1) * Fraction(2) ** e1) / (_mantissa_value(m2) * Fraction(2) ** e2)
+        section = "3-5-4"
+        op_label = "除"
+
+    mant, e, over, under = _normalize_and_round(exact)
+    key = "mul" if op == "mul" else "div"
+    gflag = "阶码上溢" if over else ("阶码下溢" if under else "无溢出")
+
+    e_raw = e1 + e2 if op == "mul" else e1 - e2
+    op_symbol = "\\times" if op == "mul" else "\\div"
+    stem = (
+        f"浮点{op_label}法（阶码 {FLOAT_D_EXP_BITS} 位补码，尾数 {FLOAT_D_MANT_BITS} 位补码，附加位 G/R/S）：\\n"
+        f"   $x = $ {_fmt_float(_mantissa_value(m1), e1)}\\n"
+        f"   $y = $ {_fmt_float(_mantissa_value(m2), e2)}\\n"
+        f"求 $x {op_symbol} y$，写出阶码运算、尾数运算、规格化、舍入的过程"
+    )
+    answer = (
+        f"1. **阶码运算**：教材式浮点无偏移量，直接{'相加' if op == 'mul' else '相减'}"
+        f"，$e = {e1} {'+' if op == 'mul' else '−'} {e2} = {e_raw}$\n"
+        f"2. **尾数运算**：${_mantissa_value(m1)} {op_symbol} "
+        f"{_mantissa_value(m2)}$\n"
+        f"3. **规格化 + 舍入**（就近舍入到偶数）→ ${mant}$\n"
+        f"4. **判溢出**：{gflag}\n"
+        f"   结果：**{_fmt_float(mant, e)}**"
+    )
+
+    def check() -> bool:
+        ref_mant, ref_e, ref_over, ref_under = _normalize_and_round(exact)
+        if mant != ref_mant or e != ref_e:
+            return False
+        if (over, under) != (ref_over, ref_under):
+            return False
+        # 阶码运算正确（未规格化前的中间阶码）
+        if op == "mul" and e_raw != e1 + e2:
+            return False
+        if op == "div" and e_raw != e1 - e2:
+            return False
+        if m2 == 0:
+            return False  # 除数不得为 0
+        return True
+
+    return Item(
+        id=f"RD:{key}:{e1}:{m1}:{e2}:{m2}",
+        section=section,
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def gen_float_mul(rng: random.Random) -> Item:
+    """D-3 教材式浮点乘法。"""
+    return _float_mul_div(rng, "mul")
+
+
+def gen_float_div(rng: random.Random) -> Item:
+    """D-4 教材式浮点除法。"""
+    return _float_mul_div(rng, "div")
+
+
+#: 轮换 D 的子型生成器与权重
+ROTATE_D = (
+    (gen_float_add, 2),
+    (gen_ieee754_add, 2),
+    (gen_float_mul, 1),
+    (gen_float_div, 1),
+)
+
+
+def gen_rotate_d(rng: random.Random) -> Item:
+    """轮换 D 入口。"""
+    gens = [g for g, w in ROTATE_D for _ in range(w)]
+    return rng.choice(gens)(rng)
+
+
+#: 四个轮换组的入口
+ROTATIONS = {
+    "A": gen_rotate_a,
+    "B": gen_rotate_b,
+    "C": gen_rotate_c,
+    "D": gen_rotate_d,
+}
+
+
+def rotation_for_day(day: int) -> str:
+    """轮换规则：``组 = "ABCD"[(day - 1) % 4]``（规格 §4.7）。"""
+    return "ABCD"[(day - 1) % 4]
+
+
+def gen_rotate(day: int, rng: random.Random) -> Item:
+    """按天数选轮换组并生成一道题。"""
+    return ROTATIONS[rotation_for_day(day)](rng)

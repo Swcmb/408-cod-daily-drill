@@ -7,19 +7,27 @@ import random
 import pytest
 
 from codgen.rotate import (
+    extract_grs,
     gen_add_sub,
     gen_arithmetic_shift,
     gen_booth_multiply,
     gen_circular_shift,
+    gen_float_add,
+    gen_float_div,
+    gen_float_mul,
+    gen_ieee754_add,
     gen_logical_shift,
     gen_nonrestore_division,
     gen_restore_division,
     gen_rotate_a,
     gen_rotate_b,
     gen_rotate_c,
+    gen_rotate_d,
     gen_sm_multiply,
     gen_twos_division,
     restore_division_steps,
+    rotation_for_day,
+    round_mantissa,
     sm_multiply_steps,
 )
 
@@ -208,3 +216,88 @@ def test_division_excludes_zero_and_overflow():
             y_mag = int(y_part[1:], 2)
             assert y_mag != 0, item.id
             assert x_mag < y_mag, item.id
+
+
+# ---------------- 轮换 D：浮点四则运算 ----------------
+
+
+@pytest.mark.parametrize("seed", range(N_RANDOM))
+def test_rotate_d_random(seed):
+    _assert_ok(gen_rotate_d(random.Random(seed)))
+
+
+@pytest.mark.parametrize(
+    "gen",
+    [gen_float_add, gen_ieee754_add, gen_float_mul, gen_float_div],
+)
+@pytest.mark.parametrize("seed", range(50))
+def test_rotate_d_subtypes(gen, seed):
+    _assert_ok(gen(random.Random(seed)))
+
+
+def test_rotation_cycle():
+    """轮换规则：``ABCD[(day-1) % 4]``（规格 §4.7）。"""
+    assert [rotation_for_day(d) for d in range(1, 9)] == list("ABCDABCD")
+
+
+def test_grs_taken_by_weight_not_by_shift_order():
+    """G/R/S 按**权重**取位，不是按移位次序。
+
+    这是 v2.2 规格曾写错的地方：按「移出的第 1 位填 G」的时间序取位，
+    取到的是原最低位，会把「舍去部分 < 半数」误判为进位。
+    """
+    from fractions import Fraction
+
+    # 1/256 = 0.00000001_2：权 2^-8 落在 G 位 → 恰好半数
+    assert extract_grs(Fraction(1, 256)) == (1, 0, 0)
+    # 3/512 = 2^-8 + 2^-9：G=1, R=1, S=0 → 进位
+    assert extract_grs(Fraction(3, 512)) == (1, 1, 0)
+    # 1/1024 = 0.0000000001_2：权 2^-10 ≤ 2^-(f+3)，落在 S 位
+    assert extract_grs(Fraction(1, 1024)) == (0, 0, 1)
+    # 更低位非零须并入 S
+    assert extract_grs(Fraction(1, 2048)) == (0, 0, 1)
+
+
+def test_round_half_to_even():
+    """就近舍入到偶数：恰好半数时看保留位末位的奇偶。"""
+    from fractions import Fraction
+
+    # 1/256 恰好半数，截断后末位为 0（偶）→ 舍去
+    assert round_mantissa(Fraction(1, 256)) == Fraction(0)
+    # 3/256 恰好半数，截断后末位为 1（奇）→ 进位
+    assert round_mantissa(Fraction(3, 256)) == Fraction(2, 128)
+
+
+def test_float_add_grs_is_stateless():
+    """S 只由当前阶段的取值决定，不保留历史状态（左规可使 S 回落）。"""
+    from fractions import Fraction
+
+    # 左规一位：原落在 S 位（权 2^-10）的 1 抬进 R 位（权 2^-9），新 S 由新值决定而回落为 0
+    before = Fraction(1, 1024)  # G=0 R=0 S=1
+    after = before * 2  # = 1/512 → G=0 R=1 S=0
+    assert extract_grs(before) == (0, 0, 1)
+    assert extract_grs(after) == (0, 1, 0)
+
+
+def test_float_add_respects_exp_diff_limit():
+    """阶差上限 = f + 3 = 10；超出上限的用例不应出现。"""
+    for seed in range(300):
+        item = gen_float_add(random.Random(seed))
+        parts = item.id.split(":")
+        e1, e2 = int(parts[2]), int(parts[4])
+        assert abs(e1 - e2) <= 10, item.id
+
+
+def test_ieee754_add_matches_binary32_oracle():
+    """IEEE 754 加减结果须等于 struct 给出的 binary32 值（独立 oracle）。"""
+    for seed in range(200):
+        item = gen_ieee754_add(random.Random(seed))
+        assert item.check() is True, item.id
+
+
+def test_float_div_excludes_zero_divisor():
+    """除数不得为 0。"""
+    for seed in range(200):
+        item = gen_float_div(random.Random(seed))
+        assert item.check() is True, item.id
+        assert int(item.id.split(":")[5]) != 0, item.id
