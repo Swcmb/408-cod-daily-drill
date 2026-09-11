@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "408-cod-daily-drill"
+version = "1.0.0"
+description = "408 计组每日刷题生成器 —— 按天生成题目与答案分离的 Markdown 练习卷"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Swcmb" }]
+keywords = ["408", "计算机组成原理", "刷题", "考研"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Natural Language :: Chinese (Simplified)",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+cod-drill = "gen:main"
+
+[tool.setuptools]
+py-modules = ["gen"]
+packages = ["codgen"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

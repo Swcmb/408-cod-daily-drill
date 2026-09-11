@@ -1,0 +1,68 @@
+"""408 计组每日刷题生成器（codgen）。
+
+统一约定见 claude-context/specs/2026-09-11-408-cod-daily-drill-design.md §3。
+"""
+
+from .core import (
+    DEFAULT_WIDTH,
+    FLOAT_EXP_BITS,
+    FLOAT_GUARD_BITS,
+    FLOAT_MANT_MAG_BITS,
+    IEEE754_DOUBLE,
+    IEEE754_SINGLE,
+    GenerationError,
+    Item,
+    Progress,
+    STATE_SCHEMA,
+    arithmetic_shift,
+    biased_decode,
+    biased_encode,
+    carry_xor_overflow,
+    circular_shift,
+    deformed_add,
+    deformed_decode,
+    deformed_sub,
+    fixed_point_value,
+    frac,
+    logical_shift,
+    ones_decode,
+    ones_encode,
+    sign_magnitude_decode,
+    sign_magnitude_encode,
+    twos_decode,
+    twos_encode,
+    twos_in_range,
+)
+
+__all__ = [
+    "DEFAULT_WIDTH",
+    "FLOAT_EXP_BITS",
+    "FLOAT_GUARD_BITS",
+    "FLOAT_MANT_MAG_BITS",
+    "IEEE754_DOUBLE",
+    "IEEE754_SINGLE",
+    "GenerationError",
+    "Item",
+    "Progress",
+    "STATE_SCHEMA",
+    "arithmetic_shift",
+    "biased_decode",
+    "biased_encode",
+    "carry_xor_overflow",
+    "circular_shift",
+    "deformed_add",
+    "deformed_decode",
+    "deformed_sub",
+    "fixed_point_value",
+    "frac",
+    "logical_shift",
+    "ones_decode",
+    "ones_encode",
+    "sign_magnitude_decode",
+    "sign_magnitude_encode",
+    "twos_decode",
+    "twos_encode",
+    "twos_in_range",
+]
+
+__version__ = "1.0.0"
