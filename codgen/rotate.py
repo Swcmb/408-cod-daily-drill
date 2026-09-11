@@ -489,3 +489,334 @@ def gen_rotate_b(rng: random.Random) -> Item:
     """轮换 B 入口。"""
     gens = [g for g, w in ROTATE_B for _ in range(w)]
     return rng.choice(gens)(rng)
+
+
+# ==================================================================
+# 轮换 C —— 定点数除法
+# ==================================================================
+
+DIV_MAG_BITS = (3, 4, 5)
+DIV_ULP_TOLERANCE = 1  # 补码不恢复余数法的商末位恒置 1，允许相差 1 个末位单位
+
+
+def _fmt_signed_fixed(value: int, n: int) -> str:
+    """按 (n+1) 位补码显示定点小数（余数可能为负）。"""
+    w = n + 1
+    s = format(value & ((1 << w) - 1), f"0{w}b")
+    return f"{s[0]}.{s[1:]}"
+
+
+def div_params(rng: random.Random) -> tuple[int, int, int]:
+    """生成满足 $|x| < |y|$ 且 $y \\neq 0$ 的原码数值位参数（规格 §4.4 轮换 C 约束）。"""
+    n = rng.choice(DIV_MAG_BITS)
+    while True:
+        y_mag = rng.randrange(1, 1 << n)
+        x_mag = rng.randrange(0, y_mag)  # 保证 |x| < |y|，防商溢出
+        if y_mag != 0:
+            return x_mag, y_mag, n
+
+
+def restore_division_steps(x_mag: int, y_mag: int, n: int) -> tuple[list[int], int, list[tuple]]:
+    """原码恢复余数法。
+
+    返回 ``(商位列表（长度 n+1，首项为整数位）, 最终余数寄存器值, 步骤记录)``。
+
+    每步：``R ← R − y``；若为负则该位商 0 并**恢复** ``R ← R + y``；
+    除最后一步外，``R`` 左移一位。
+    """
+    r = x_mag
+    q_bits: list[int] = []
+    rows: list[tuple] = []
+    for i in range(n + 1):
+        before = r
+        r -= y_mag
+        if r >= 0:
+            q_bits.append(1)
+            restored = None
+        else:
+            q_bits.append(0)
+            r += y_mag
+            restored = r
+        shifted = r << 1 if i < n else None
+        rows.append((i, before, before - y_mag, q_bits[-1], restored, shifted))
+        if i < n:
+            r <<= 1
+    return q_bits, r, rows
+
+
+def gen_restore_division(rng: random.Random) -> Item:
+    """C-1 原码恢复余数法（规格 §4.4 轮换 C 子型 1）。"""
+    x_mag, y_mag, n = div_params(rng)
+    x_sign, y_sign = rng.randrange(2), rng.randrange(2)
+    q_sign = x_sign ^ y_sign
+
+    q_bits, rem, rows = restore_division_steps(x_mag, y_mag, n)
+    q_mag = int("".join(str(b) for b in q_bits[1:]), 2)  # 去掉整数位
+
+    lines = []
+    for i, before, diff, qi, restored, shifted in rows:
+        label = "整数位" if i == 0 else f"第 {i} 位"
+        if restored is not None:
+            tail = (
+                f"（负）→ 商 0，恢复 R = {_fmt_signed_fixed(before, n)}"
+                f"，左移 → {_fmt_signed_fixed(shifted, n)}"
+                if shifted is not None
+                else f"（负）→ 商 0，恢复 R = {_fmt_signed_fixed(before, n)}"
+            )
+        else:
+            tail = (
+                f"（正）→ 商 1，左移 → {_fmt_signed_fixed(shifted, n)}"
+                if shifted is not None
+                else "（正）→ 商 1，末步不左移"
+            )
+        lines.append(
+            f"     {label}：{_fmt_signed_fixed(before, n)} − {_fmt_signed_fixed(y_mag, n)}"
+            f" = {_fmt_signed_fixed(diff, n)} {tail}"
+        )
+    steps_md = "\n".join(lines)
+
+    stem = (
+        f"原码恢复余数法：$x = {'-' if x_sign else ''}0.{format(x_mag, f'0{n}b')}$，"
+        f"$y = {'-' if y_sign else ''}0.{format(y_mag, f'0{n}b')}$"
+        f"（数值位 {n} 位，$|x| < |y|$），求商与余数"
+    )
+    answer = (
+        f"符号：{x_sign} ⊕ {y_sign} = {q_sign}（{'负' if q_sign else '正'}），数值部分做无符号除法\n"
+        f"{steps_md}\n"
+        f"   商 = **0.{format(q_mag, f'0{n}b')}**（{'负' if q_sign else '正'}），"
+        f"余数 R = {_fmt_signed_fixed(rem, n)}，真实余数 = R × 2^{{-{n}}}\n"
+        f"   验算：${Fraction(q_mag, 1 << n)} \\times {Fraction(y_mag, 1 << n)}"
+        f" + {Fraction(rem, 1 << (2 * n))} = {Fraction(x_mag, 1 << n)}$ ✓"
+    )
+
+    def check() -> bool:
+        # 1. 商 × 除数 + 真实余数 == 被除数（精确）
+        lhs = Fraction(q_mag, 1 << n) * Fraction(y_mag, 1 << n) + Fraction(rem, 1 << (2 * n))
+        if lhs != Fraction(x_mag, 1 << n):
+            return False
+        # 2. 余数符号与被除数一致（原码除法：余数取被除数符号；数值部分余数非负）
+        if rem < 0:
+            return False
+        # 3. 商与余数位宽符合题面声明
+        if q_mag >> n:
+            return False
+        # 4. 逐行断言：每步须等于按算法手推的结果
+        if rows != restore_division_steps(x_mag, y_mag, n)[2]:
+            return False
+        # 5. 商的位数须为 n
+        if len(q_bits) != n + 1:
+            return False
+        return True
+
+    return Item(
+        id=f"RC:restore:{x_sign}{format(x_mag, f'0{n}b')}:{y_sign}{format(y_mag, f'0{n}b')}",
+        section="3-4-1",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def nonrestore_division_steps(x_mag: int, y_mag: int, n: int) -> tuple[list[int], int, list[tuple]]:
+    """原码不恢复余数法（加减交替法）。
+
+    不恢复余数，而是按上一步余数的符号决定下一步做加还是减。
+    """
+    r = x_mag - y_mag
+    q_bits = [1 if r >= 0 else 0]
+    rows: list[tuple] = [(0, x_mag, "-", y_mag, r, q_bits[0])]
+    for i in range(1, n + 1):
+        prev_neg = r < 0
+        r <<= 1
+        if prev_neg:
+            r += y_mag
+            op = "+"
+        else:
+            r -= y_mag
+            op = "−"
+        q_bits.append(1 if r >= 0 else 0)
+        rows.append((i, None, op, y_mag, r, q_bits[-1]))
+    if r < 0:  # 最后余数为负，恢复
+        r += y_mag
+    return q_bits, r, rows
+
+
+def gen_nonrestore_division(rng: random.Random) -> Item:
+    """C-2 原码不恢复余数法（规格 §4.4 轮换 C 子型 2）。"""
+    x_mag, y_mag, n = div_params(rng)
+    x_sign, y_sign = rng.randrange(2), rng.randrange(2)
+    q_sign = x_sign ^ y_sign
+
+    q_bits, rem, rows = nonrestore_division_steps(x_mag, y_mag, n)
+    q_mag = int("".join(str(b) for b in q_bits[1:]), 2)
+
+    lines = []
+    for i, before, op, y, r, qi in rows:
+        if i == 0:
+            lines.append(
+                f"     整数位：{_fmt_signed_fixed(before, n)} − {_fmt_signed_fixed(y, n)}"
+                f" = {_fmt_signed_fixed(r, n)} → 商 {qi}"
+            )
+        else:
+            lines.append(
+                f"     第 {i} 位：余数左移后 {op} {_fmt_signed_fixed(y, n)}"
+                f" = {_fmt_signed_fixed(r, n)} → 商 {qi}"
+            )
+    steps_md = "\n".join(lines)
+
+    stem = (
+        f"原码不恢复余数法（加减交替法）：$x = {'-' if x_sign else ''}0.{format(x_mag, f'0{n}b')}$，"
+        f"$y = {'-' if y_sign else ''}0.{format(y_mag, f'0{n}b')}$"
+        f"（数值位 {n} 位，$|x| < |y|$），求商与余数"
+    )
+    answer = (
+        f"符号：{x_sign} ⊕ {y_sign} = {q_sign}（{'负' if q_sign else '正'}）\n"
+        f"   余数为负时下一步改做加法，为正时做减法 —— 省去恢复步骤\n"
+        f"{steps_md}\n"
+        f"   商 = **0.{format(q_mag, f'0{n}b')}**（{'负' if q_sign else '正'}），"
+        f"余数 R = {_fmt_signed_fixed(rem, n)}，真实余数 = R × 2^{{-{n}}}\n"
+        f"   验算：${Fraction(q_mag, 1 << n)} \\times {Fraction(y_mag, 1 << n)}"
+        f" + {Fraction(rem, 1 << (2 * n))} = {Fraction(x_mag, 1 << n)}$ ✓"
+    )
+
+    def check() -> bool:
+        lhs = Fraction(q_mag, 1 << n) * Fraction(y_mag, 1 << n) + Fraction(rem, 1 << (2 * n))
+        if lhs != Fraction(x_mag, 1 << n):
+            return False
+        if rem < 0:
+            return False
+        if q_mag >> n:
+            return False
+        if rows != nonrestore_division_steps(x_mag, y_mag, n)[2]:
+            return False
+        return True
+
+    return Item(
+        id=f"RC:nonrestore:{x_sign}{format(x_mag, f'0{n}b')}:{y_sign}{format(y_mag, f'0{n}b')}",
+        section="3-4-2",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def twos_division_steps(x_val: int, y_val: int, n: int) -> tuple[list[int], int, list[tuple]]:
+    """补码不恢复余数法。`x_val`/`y_val` 为 ``w = n+1`` 位补码整数表示。
+
+    - **第一步即按符号决定加减**：$x$ 与 $y$ 同号做 $x-y$，异号做 $x+y$。
+    - 此后每轮：余数左移一位，**与除数同号则减、异号则加**。
+    - 上商规则：**余数与除数同号则商 1，异号则商 0**。
+    - **商末位恒置 1**（故验算时允许相差 1 个末位单位）。
+    """
+    w = n + 1
+    rows: list[tuple] = []
+    q_bits: list[int] = []
+
+    if (x_val >= 0) == (y_val >= 0):
+        r = x_val - y_val
+        op0 = "−"
+    else:
+        r = x_val + y_val
+        op0 = "+"
+    bit0 = 1 if (r >= 0) == (y_val >= 0) else 0
+    q_bits.append(bit0)
+    rows.append((0, op0, r, bit0))
+
+    for i in range(1, w):
+        r <<= 1
+        if (r >= 0) == (y_val >= 0):
+            r -= y_val
+            op = "−"
+        else:
+            r += y_val
+            op = "+"
+        bit = 1 if (r >= 0) == (y_val >= 0) else 0
+        q_bits.append(bit)
+        rows.append((i, op, r, bit))
+
+    q_bits[-1] = 1  # 末位恒置 1
+    return q_bits, r, rows
+
+
+def gen_twos_division(rng: random.Random) -> Item:
+    """C-3 补码不恢复余数法（规格 §4.4 轮换 C 子型 3）。"""
+    n = rng.choice(DIV_MAG_BITS)
+    w = n + 1
+    while True:
+        y_val = rng.randrange(-(1 << n), 1 << n)
+        if y_val == 0:
+            continue
+        x_val = rng.randrange(-abs(y_val) + 1, abs(y_val))
+        if x_val == 0:
+            # 被除数为 0 时商的讨论无意义：末位恒置 1 会把它变成 1 个 ulp
+            continue
+        break
+
+    q_bits, rem, rows = twos_division_steps(x_val, y_val, n)
+    q_val = _to_signed(int("".join(str(b) for b in q_bits), 2), w)
+
+    lines = []
+    for i, op, r, bit in rows:
+        lines.append(
+            f"     第 {i + 1} 步：{op} $[y]_补$ → R = {_fmt_signed_fixed(r, n)} → 商 {bit}"
+        )
+    steps_md = "\n".join(lines)
+
+    x_bits = twos_encode(x_val, w)
+    y_bits = twos_encode(y_val, w)
+
+    stem = (
+        f"补码不恢复余数法：$[x]_补 = {x_bits}$，$[y]_补 = {y_bits}$"
+        f"（各 {w} 位，$|x| < |y|$，$y \\neq 0$），求商与余数"
+    )
+    answer = (
+        f"符号位参与运算；**余数与除数同号则商 1，异号则商 0**；商末位恒置 1\n"
+        f"{steps_md}\n"
+        f"   商 = **{format(q_val & ((1 << w) - 1), f'0{w}b')}**"
+        f"（真值 {Fraction(q_val, 1 << n)}），余数 R = {_fmt_signed_fixed(rem, n)}\n"
+        f"   验算：$商 \\times 除数 + 余数 \\times 2^{{-{n}}}$ 与被除数相差不超过 1 个末位单位"
+    )
+
+    def check() -> bool:
+        # 1. 判据放宽到 1 ulp —— 商末位恒置 1 时精确等式不成立，
+        #    沿用精确判据会把**正确**实现判为错误（规格 §4.4 轮换 C）
+        lhs = Fraction(q_val, 1 << n) * Fraction(y_val, 1 << n) + Fraction(rem, 1 << (2 * n))
+        rhs = Fraction(x_val, 1 << n)
+        if abs(lhs - rhs) > Fraction(DIV_ULP_TOLERANCE, 1 << n):
+            return False
+        # 2. 商与余数的位宽须符合题面声明（规格 §4.4 轮换 C 校验 2）。
+        #    这里**不加**「余数绝对值小于除数」——商末位恒置 1 的误差可达 1 ulp，
+        #    余数会顶到与除数等大，那仍是正确结果。
+        if not -(1 << (w - 1)) <= q_val <= (1 << (w - 1)) - 1:
+            return False
+        if not -(1 << (w - 1)) <= rem <= (1 << (w - 1)) - 1:
+            return False
+        # 3. 商末位必须为 1（该算法的标志性约定）
+        if q_bits[-1] != 1:
+            return False
+        # 4. 逐行断言
+        if rows != twos_division_steps(x_val, y_val, n)[2]:
+            return False
+        return True
+
+    return Item(
+        id=f"RC:twos:{x_bits}:{y_bits}",
+        section="3-4-3",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+#: 轮换 C 的子型生成器与权重
+ROTATE_C = (
+    (gen_restore_division, 1),
+    (gen_nonrestore_division, 1),
+    (gen_twos_division, 1),
+)
+
+
+def gen_rotate_c(rng: random.Random) -> Item:
+    """轮换 C 入口。"""
+    gens = [g for g, w in ROTATE_C for _ in range(w)]
+    return rng.choice(gens)(rng)

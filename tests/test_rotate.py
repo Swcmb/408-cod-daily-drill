@@ -12,9 +12,14 @@ from codgen.rotate import (
     gen_booth_multiply,
     gen_circular_shift,
     gen_logical_shift,
+    gen_nonrestore_division,
+    gen_restore_division,
     gen_rotate_a,
     gen_rotate_b,
+    gen_rotate_c,
     gen_sm_multiply,
+    gen_twos_division,
+    restore_division_steps,
     sm_multiply_steps,
 )
 
@@ -144,8 +149,62 @@ def test_booth_handles_all_sign_combinations():
 
 
 def test_booth_iterations_count():
-    """Booth 附加位 y_{n+1} 初值 0，迭代 n+1 次（含符号位），最后一次不移位。"""
+    """Booth 附加位 y_{n+1} 初值 0，迭代 n+1 次（含符号位）。"""
     for seed in range(100):
         item = gen_booth_multiply(random.Random(seed))
         n = len(item.id.split(":")[2]) - 1
         assert item.answer.count("第 ") == n + 1, item.id
+
+
+# ---------------- 轮换 C：定点数除法 ----------------
+
+
+@pytest.mark.parametrize("seed", range(N_RANDOM))
+def test_rotate_c_random(seed):
+    _assert_ok(gen_rotate_c(random.Random(seed)))
+
+
+@pytest.mark.parametrize(
+    "gen",
+    [gen_restore_division, gen_nonrestore_division, gen_twos_division],
+)
+@pytest.mark.parametrize("seed", range(60))
+def test_rotate_c_subtypes(gen, seed):
+    _assert_ok(gen(random.Random(seed)))
+
+
+def test_restore_division_spec_example():
+    """规格 §4.11 的 C 示例：0.1011 ÷ 0.1101，商 0.1101，余数 0.0111。
+
+    部分余数序列须与手推一致：11 → 22 → 18 → 10 → 20 → 余 7。
+    """
+    q_bits, rem, _ = restore_division_steps(0b1011, 0b1101, 4)
+    assert q_bits == [0, 1, 1, 0, 1]  # 首位为整数位（必为 0）
+    assert rem == 0b0111
+
+
+def test_division_remainder_sign_matches_dividend():
+    """余数符号取与被除数一致（规格 §4.4 轮换 C 余数符号约定）。"""
+    for seed in range(300):
+        item = gen_restore_division(random.Random(seed))
+        assert item.check() is True, item.id
+
+
+def test_twos_division_last_quotient_bit_is_one():
+    """补码不恢复余数法的商末位恒置 1 —— 该算法的标志性约定。"""
+    for seed in range(200):
+        item = gen_twos_division(random.Random(seed))
+        assert item.check() is True, item.id
+        assert "恒置 1" in item.answer
+
+
+def test_division_excludes_zero_and_overflow():
+    """约束 $y \\neq 0$ 且 $|x| < |y|$ —— 防除零与商溢出。"""
+    for seed in range(400):
+        for gen in (gen_restore_division, gen_nonrestore_division):
+            item = gen(random.Random(seed))
+            _, _, x_part, y_part = item.id.split(":")
+            x_mag = int(x_part[1:], 2)
+            y_mag = int(y_part[1:], 2)
+            assert y_mag != 0, item.id
+            assert x_mag < y_mag, item.id
