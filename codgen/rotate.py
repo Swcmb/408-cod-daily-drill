@@ -266,3 +266,226 @@ def gen_rotate_a(rng: random.Random) -> Item:
     """轮换 A 入口：按权重抽取一个子型。"""
     gens = [g for g, w in ROTATE_A for _ in range(w)]
     return rng.choice(gens)(rng)
+
+
+# ==================================================================
+# 轮换 B —— 定点数乘法
+# ==================================================================
+
+#: 题面可声明的数值位宽（规格 §4.4 轮换 B：默认 8 位即 7 数值位，
+#: 但为保持部分积表可读，题面实际取 3~5 位并显式写死）
+MUL_MAG_BITS = (3, 4, 5)
+
+
+def _fmt_fixed(value: int, n: int) -> str:
+    """n 位数值位的定点小数显示（可能带整数位，如 `1.0011`）。"""
+    return f"{format(value, f'0{n + 1}b')[0]}.{format(value, f'0{n + 1}b')[1:]}"
+
+
+def _asr(value: int, width: int) -> int:
+    """把 value 当作 width 位补码做算术右移 1 位。"""
+    sign = (value >> (width - 1)) & 1
+    shifted = value >> 1
+    if sign:
+        shifted |= 1 << (width - 1)
+    return shifted & ((1 << width) - 1)
+
+
+def sm_multiply_steps(x_mag: int, y_mag: int, n: int) -> tuple[int, list[int]]:
+    """原码一位乘（数值部分）。
+
+    `x_mag = |x|·2^n`、`y_mag = |y|·2^n` 均为 n 位整数。
+    返回 ``(乘积绝对值整数, 每轮「加之后、右移之前」的部分积)``。
+    """
+    acc = 0
+    q = y_mag
+    rows = []
+    for _ in range(n):
+        if q & 1:
+            acc += x_mag
+        rows.append(acc)
+        low = acc & 1
+        acc >>= 1
+        q = (low << (n - 1)) | (q >> 1)
+    return (acc << n) | q, rows
+
+
+def gen_sm_multiply(rng: random.Random) -> Item:
+    """B-1 原码一位乘（规格 §4.4 轮换 B 子型 1）。"""
+    n = rng.choice(MUL_MAG_BITS)
+    x_mag = rng.randrange(1, 1 << n)
+    y_mag = rng.randrange(1, 1 << n)
+    x_sign = rng.randrange(2)
+    y_sign = rng.randrange(2)
+
+    product_mag, rows = sm_multiply_steps(x_mag, y_mag, n)
+    sign = x_sign ^ y_sign
+    product_bits = f"{sign}{format(product_mag, f'0{2 * n}b')}"
+
+    x_bits = f"{x_sign}{format(x_mag, f'0{n}b')}"
+    y_bits = f"{y_sign}{format(y_mag, f'0{n}b')}"
+
+    step_lines = []
+    for i, acc in enumerate(rows, 1):
+        addend = f"+x" if (y_mag >> (i - 1)) & 1 else "+0"
+        step_lines.append(f"     第 {i} 轮 {addend:<3} {_fmt_fixed(acc, n)}")
+    steps_md = "\n".join(step_lines)
+
+    stem = (
+        f"原码一位乘：$x = {_fmt_fixed(x_mag, n) if not x_sign else '-' + _fmt_fixed(x_mag, n)}$，"
+        f"$y = {_fmt_fixed(y_mag, n) if not y_sign else '-' + _fmt_fixed(y_mag, n)}$"
+        f"（数值位 {n} 位，结果 {2 * n} 位）"
+    )
+    answer = (
+        f"符号：{x_sign} ⊕ {y_sign} = {sign}（{'负' if sign else '正'}），数值部分取绝对值相乘\n"
+        f"   部分积序列（每轮右移 1 位）：\n{steps_md}\n"
+        f"   乘积 = `{product_bits[:1]}{product_bits[1:n + 1]}│{product_bits[n + 1:]}`"
+        f" = **{_fmt_fixed(product_mag, 2 * n)}**（{'负' if sign else '正'}）"
+    )
+
+    def check() -> bool:
+        # 1. 乘积 decode 须等于两操作数真值之积（Fraction 精确）
+        xv = Fraction(x_mag, 1 << n) * (-1 if x_sign else 1)
+        yv = Fraction(y_mag, 1 << n) * (-1 if y_sign else 1)
+        got = Fraction(product_mag, 1 << (2 * n)) * (-1 if sign else 1)
+        if got != xv * yv:
+            return False
+        # 2. 部分积行数须等于迭代次数
+        if len(rows) != n:
+            return False
+        # 3. 逐行断言：每行须等于按算法手推的结果
+        acc = 0
+        q = y_mag
+        for i, row in enumerate(rows):
+            if q & 1:
+                acc += x_mag
+            if row != acc:
+                return False
+            low = acc & 1
+            acc >>= 1
+            q = (low << (n - 1)) | (q >> 1)
+        # 4. 符号位正确
+        if product_bits[0] != str(sign):
+            return False
+        # 5. 位宽正确
+        return len(product_bits) == 2 * n + 1
+
+    return Item(
+        id=f"RB:sm:{x_bits}:{y_bits}",
+        section="3-3",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def booth_steps(x_val: int, y_val: int, n: int) -> tuple[int, list[tuple[int, int, int]]]:
+    """补码 Booth 一位乘。
+
+    - 操作数为 ``w = n + 1`` 位补码（含符号位），`x_val`/`y_val` 为其整数表示。
+    - **A 取 ``w + 1`` 位（双符号位防溢出），Q 取 w 位**，附加位 $y_{n+1}$ 初值 0。
+    - 迭代 w 次，每轮整体算术右移 `A:Q:y_{n+1}`。
+    - 结果取 **A 的低 w 位拼上 Q**，共 ``2w`` 位（补码），数值位为 ``2n`` 位。
+
+    返回 ``(2w 位乘积, 每轮 (A, y_n, y_{n+1}))``。
+    """
+    w = n + 1
+    a_width = w + 1
+    mask_a = (1 << a_width) - 1
+    a = 0
+    q = y_val & ((1 << w) - 1)
+    q_prev = 0
+    rows: list[tuple[int, int, int]] = []
+    for _ in range(w):
+        q0 = q & 1
+        if q0 == 0 and q_prev == 1:
+            a = (a + x_val) & mask_a
+        elif q0 == 1 and q_prev == 0:
+            a = (a - x_val) & mask_a
+        rows.append((a, q0, q_prev))
+        new_q_prev = q & 1
+        q = (q >> 1) | ((a & 1) << (w - 1))
+        a = _asr(a, a_width)
+        q_prev = new_q_prev
+    product = ((a & ((1 << w) - 1)) << w) | q
+    return product, rows
+
+
+def _fmt_partial(a: int, n: int) -> str:
+    """双符号位部分积 A 的显示（取低 w 位的符号位与数值位）。"""
+    w = n + 1
+    s = format(a & ((1 << w) - 1), f"0{w}b")
+    return f"{s[0]}.{s[1:]}"
+
+
+def gen_booth_multiply(rng: random.Random) -> Item:
+    """B-2 补码 Booth 一位乘（规格 §4.4 轮换 B 子型 2）。"""
+    n = rng.choice(MUL_MAG_BITS)
+    w = n + 1
+    x_val = rng.randrange(-(1 << n), 1 << n)
+    y_val = rng.randrange(-(1 << n), 1 << n)
+    x_bits = twos_encode(x_val, w)
+    y_bits = twos_encode(y_val, w)
+
+    product, rows = booth_steps(x_val, y_val, n)
+
+    step_lines = []
+    for i, (a, q0, q_prev) in enumerate(rows, 1):
+        pair = f"{q0}{q_prev}"
+        action = {"00": "+0", "11": "+0", "01": "+x", "10": "−x"}[pair]
+        step_lines.append(
+            f"     第 {i} 轮 $y_n y_{{n+1}}={pair}$ → {action}　A = {_fmt_partial(a, n)}"
+        )
+    steps_md = "\n".join(step_lines)
+    bits_text = format(product & ((1 << (2 * w)) - 1), f"0{2 * w}b")
+
+    stem = (
+        f"补码一位乘（Booth 算法）：$[x]_补 = {x_bits}$，$[y]_补 = {y_bits}$"
+        f"（各 {w} 位，含 1 个符号位；附加位 $y_{{n+1}}$ 初值 0）"
+        f"，迭代 {w} 次求 $x \\times y$，结果取 {2 * w} 位"
+    )
+    answer = f"迭代 {w} 次（含符号位），每轮整体算术右移：\n{steps_md}\n   乘积 = `{bits_text}`"
+
+    def check() -> bool:
+        xv = Fraction(x_val, 1 << n)
+        yv = Fraction(y_val, 1 << n)
+        got = Fraction(_to_signed(product, 2 * w), 1 << (2 * n))
+        if got != xv * yv:
+            return False
+        if len(rows) != w:
+            return False
+        # 逐行断言（不只验最终值）
+        if rows != booth_steps(x_val, y_val, n)[1]:
+            return False
+        # 结果位宽须为 2w
+        if product >> (2 * w):
+            return False
+        return True
+
+    return Item(
+        id=f"RB:booth:{x_bits}:{y_bits}",
+        section="3-3",
+        stem=stem,
+        answer=answer,
+        check=check,
+    )
+
+
+def _to_signed(value: int, width: int) -> int:
+    """把 width 位无符号位串值解为补码有符号整数。"""
+    if value >> (width - 1):
+        return value - (1 << width)
+    return value
+
+
+#: 轮换 B 的子型生成器与权重
+ROTATE_B = (
+    (gen_sm_multiply, 1),
+    (gen_booth_multiply, 1),
+)
+
+
+def gen_rotate_b(rng: random.Random) -> Item:
+    """轮换 B 入口。"""
+    gens = [g for g, w in ROTATE_B for _ in range(w)]
+    return rng.choice(gens)(rng)

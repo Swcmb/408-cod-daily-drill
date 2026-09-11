@@ -9,9 +9,13 @@ import pytest
 from codgen.rotate import (
     gen_add_sub,
     gen_arithmetic_shift,
+    gen_booth_multiply,
     gen_circular_shift,
     gen_logical_shift,
     gen_rotate_a,
+    gen_rotate_b,
+    gen_sm_multiply,
+    sm_multiply_steps,
 )
 
 N_RANDOM = 200
@@ -87,3 +91,61 @@ def test_add_sub_two_overflow_methods_agree():
     """
     for seed in range(300):
         _assert_ok(gen_add_sub(random.Random(seed)))
+
+
+# ---------------- 轮换 B：定点数乘法 ----------------
+
+
+@pytest.mark.parametrize("seed", range(N_RANDOM))
+def test_rotate_b_random(seed):
+    _assert_ok(gen_rotate_b(random.Random(seed)))
+
+
+@pytest.mark.parametrize("gen", [gen_sm_multiply, gen_booth_multiply])
+@pytest.mark.parametrize("seed", range(60))
+def test_rotate_b_subtypes(gen, seed):
+    _assert_ok(gen(random.Random(seed)))
+
+
+def test_sm_multiply_spec_example():
+    """规格 §4.11 的 B 示例：0.1101 × 0.1011 = 0.10001111。
+
+    部分积序列（每轮「加之后、右移之前」）应为
+    0.1101 → 1.0011 → 0.1001 → 1.0001，即 13 → 19 → 9 → 17。
+    """
+    product, rows = sm_multiply_steps(0b1101, 0b1011, 4)
+    assert product == 0b10001111  # 143 = 13 × 11
+    assert rows == [0b1101, 0b10011, 0b1001, 0b10001]
+
+
+def test_sm_multiply_negative_signs():
+    """异号相乘结果符号为负 —— 原码乘法符号位单独异或。"""
+    found = False
+    for seed in range(400):
+        item = gen_sm_multiply(random.Random(seed))
+        assert item.check() is True, item.id
+        x_sign = item.id.split(":")[2][0]
+        y_sign = item.id.split(":")[3][0]
+        if x_sign != y_sign:
+            assert "（负）" in item.answer, item.id
+            found = True
+    assert found
+
+
+def test_booth_handles_all_sign_combinations():
+    """Booth 须覆盖四种符号组合 —— 补码乘法符号位参与运算，不能只测同号。"""
+    combos = set()
+    for seed in range(600):
+        item = gen_booth_multiply(random.Random(seed))
+        x_bits = item.id.split(":")[2]
+        y_bits = item.id.split(":")[3]
+        combos.add((x_bits[0], y_bits[0]))
+    assert combos == {("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")}
+
+
+def test_booth_iterations_count():
+    """Booth 附加位 y_{n+1} 初值 0，迭代 n+1 次（含符号位），最后一次不移位。"""
+    for seed in range(100):
+        item = gen_booth_multiply(random.Random(seed))
+        n = len(item.id.split(":")[2]) - 1
+        assert item.answer.count("第 ") == n + 1, item.id
