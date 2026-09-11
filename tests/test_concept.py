@@ -45,9 +45,24 @@ def test_tag_coverage():
         assert counts.get(tag, 0) >= MIN_PER_TAG, tag
 
 
-def test_answer_index_spread():
-    """正确项不应集中在同一字母 —— 否则学生可以靠位置猜。"""
+def test_answer_index_spread_in_bank():
+    """题库字面量的正确项不应集中在同一字母（防呆；生成时还会再打乱）。"""
     assert len({q.answer_index for q in BANK}) == 4
+
+
+def test_generated_answer_positions_are_spread():
+    """生成时打乱选项后，正确答案位置须接近均匀 —— 否则学生可靠位置猜。
+
+    这是本模块唯一能自动拦住「答案位置规律」的判据：
+    题库字面量的正确项分布是偏斜的，只有打乱的正确性无法靠人工抽查发现。
+    """
+    rng = random.Random(20260911)
+    counts = [0, 0, 0, 0]
+    for _ in range(400):
+        item = gen(rng)
+        letter = item.answer.split("**")[1]
+        counts["ABCD".index(letter)] += 1
+    assert all(c > 40 for c in counts), counts
 
 
 def test_gen_returns_valid_item():

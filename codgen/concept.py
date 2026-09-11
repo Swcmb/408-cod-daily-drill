@@ -422,6 +422,312 @@ BANK: tuple[ConceptQuestion, ...] = (
         explain="char 为 1 字节有符号，200 超出其值域 [−128, 127]，"
         "按位截断：200 − 256 = −56。若为 unsigned char 则得 200。",
     ),
+    # ================ 批 2：Q027 ~ Q051 ================
+    ConceptQuestion(
+        qid="Q027",
+        tag="machine-truth",
+        section="2-1",
+        stem="机器数的字长指的是（  ）",
+        options=(
+            "机器数中数值位的位数",
+            "机器数占用的二进制总位数，含符号位",
+            "小数点后的位数",
+            "存储该数所用的字节数的两倍",
+        ),
+        answer_index=1,
+        explain="字长是机器数占用的总位数，包含符号位。例如 8 位定点数即 1 符号位加 7 数值位。",
+    ),
+    ConceptQuestion(
+        qid="Q028",
+        tag="machine-truth",
+        section="2-1",
+        stem="同一个真值 −1，在 8 位补码与 8 位原码下的机器数分别是（  ）",
+        options=(
+            "11111111 与 10000001",
+            "10000001 与 11111111",
+            "11111111 与 10000000",
+            "01111111 与 10000001",
+        ),
+        answer_index=0,
+        explain="−1 的原码为符号位 1 加数值位 0000001，即 10000001；"
+        "反码 11111110，补码再加 1 得 11111111。",
+    ),
+    ConceptQuestion(
+        qid="Q029",
+        tag="fixed-point",
+        section="2-1",
+        stem="若约定小数点在符号位之后、数值位之前，则该机器数表示的是（  ）",
+        options=("定点整数", "定点小数", "浮点数", "无符号数"),
+        answer_index=1,
+        explain="小数点约定在符号位与数值位之间，数值部分全部是小数位，这就是定点小数；"
+        "若约定在最低位之后则为定点整数。",
+    ),
+    ConceptQuestion(
+        qid="Q030",
+        tag="fixed-point",
+        section="2-1",
+        stem="下列数据中，不适合用定点数表示的是（  ）",
+        options=(
+            "计数器中的整数个数值",
+            "同时包含 $10^{-20}$ 与 $10^{20}$ 量级的物理量",
+            "定点小数形式的比例系数",
+            "内存地址",
+        ),
+        answer_index=1,
+        explain="定点数小数点位置固定，无法兼顾极小与极大两个量级；"
+        "这类数据需要浮点数，用阶码动态改变小数点位置。",
+    ),
+    ConceptQuestion(
+        qid="Q031",
+        tag="float-struct",
+        section="2-4-1",
+        stem="若浮点数的阶码位数增加、尾数位数减少，则（  ）",
+        options=(
+            "表示范围扩大，精度下降",
+            "表示范围缩小，精度提高",
+            "表示范围与精度同时提高",
+            "两者都不受影响",
+        ),
+        answer_index=0,
+        explain="阶码管范围、尾数管精度，二者此消彼长。总字长不变时，"
+        "阶码加长则范围变大而尾数变短、精度下降。",
+    ),
+    ConceptQuestion(
+        qid="Q032",
+        tag="float-struct",
+        section="2-4-1",
+        stem="浮点数的溢出通常由（  ）引起",
+        options=(
+            "尾数运算结果超出尾数表示范围",
+            "阶码运算结果超出阶码可表示的范围",
+            "尾数规格化次数过多",
+            "符号位取反",
+        ),
+        answer_index=1,
+        explain="阶码决定数值范围，因此上溢与下溢都以阶码是否越界为判据。"
+        "尾数超出只表现为精度损失或需要右规，不叫溢出。",
+    ),
+    ConceptQuestion(
+        qid="Q033",
+        tag="code-range",
+        section="2-3-6",
+        stem="8 位反码能表示的真值范围是（  ）",
+        options=("−128 ~ +127", "−127 ~ +127", "−127 ~ +128", "0 ~ 255"),
+        answer_index=1,
+        explain="反码与原码一样有 +0（00000000）与 −0（11111111）两种零，"
+        "故范围为 −127~+127，不能表示 −128。",
+    ),
+    ConceptQuestion(
+        qid="Q034",
+        tag="code-range",
+        section="2-3-6",
+        stem="在 8 位字长下，下列真值中只能用补码表示、原码与反码都无法表示的是（  ）",
+        options=("+127", "−127", "−128", "−0"),
+        answer_index=2,
+        explain="−128 需要 8 位全部承载信息（10000000），而原码与反码要把最高位留给符号，"
+        "剩余 7 位最多表示 −127，故 −128 仅补码可表示。",
+    ),
+    ConceptQuestion(
+        qid="Q035",
+        tag="zero-unique",
+        section="2-3-6",
+        stem="8 位反码中，11111111 表示的真值是（  ）",
+        options=("−0", "−1", "−128", "+255"),
+        answer_index=0,
+        explain="反码的 11111111 是 −0 的编码，与 +0 的 00000000 重复。"
+        "正因如此反码比补码少表示一个数。",
+    ),
+    ConceptQuestion(
+        qid="Q036",
+        tag="zero-unique",
+        section="2-3-6",
+        stem="移码中 0 的编码是（  ）",
+        options=("00000000", "10000000", "11111111", "既有 00000000 也有 10000000"),
+        answer_index=1,
+        explain="移码 = 补码符号位取反，补码的 0 是 00000000，"
+        "取反符号位后得 10000000，且表示唯一。",
+    ),
+    ConceptQuestion(
+        qid="Q037",
+        tag="code-convert",
+        section="2-3-6",
+        stem="已知 [x]补 = 11010010，则 [x]原 是（  ）",
+        options=("11101110", "10101110", "10110010", "11010001"),
+        answer_index=1,
+        explain="由补码求原码：符号位不变，数值位按「取反加一」还原。"
+        "11010010 的数值位 1010010 取反得 0101101，加 1 得 0101110，"
+        "拼上符号位即 10101110。",
+    ),
+    ConceptQuestion(
+        qid="Q038",
+        tag="code-convert",
+        section="2-3-6",
+        stem="一个真值的移码与补码相比，数值位（  ）",
+        options=("也取反", "完全相同", "等于原码数值位", "需要加 1"),
+        answer_index=1,
+        explain="移码只把符号位取反，数值位与补码完全一致。"
+        "这也是移码能保持大小顺序、便于比较阶码的原因。",
+    ),
+    ConceptQuestion(
+        qid="Q039",
+        tag="normalize-purpose",
+        section="2-4-1",
+        stem="原码表示的浮点数，其规格化尾数应满足（  ）",
+        options=("形如 0.1xxxx 或 1.1xxxx", "形如 0.0xxxx 或 1.0xxxx", "首位必须为 0", "尾数必须为纯整数"),
+        answer_index=0,
+        explain="原码尾数规格化要求数值位最高位为 1：正数为 0.1xxxx，负数为 1.1xxxx。"
+        "补码则要求 1.0xxxx（负数），两者判定不同。",
+    ),
+    ConceptQuestion(
+        qid="Q040",
+        tag="normalize-purpose",
+        section="2-4-1",
+        stem="浮点数运算中，尾数求和后若结果绝对值小于 0.5，通常需要（  ）",
+        options=(
+            "右规：尾数右移、阶码加 1",
+            "左规：尾数左移、阶码减 1",
+            "直接舍去低位",
+            "判定为下溢并结束",
+        ),
+        answer_index=1,
+        explain="尾数过小说明有效位未到位，应左规并相应减阶码，"
+        "使尾数重新回到 0.1xxx（或 1.0xxx）的形式。",
+    ),
+    ConceptQuestion(
+        qid="Q041",
+        tag="ieee-offset",
+        section="2-4-1",
+        stem="IEEE 754 双精度浮点数的阶码位数与偏移量分别是（  ）",
+        options=("8 位与 127", "11 位与 1023", "11 位与 1024", "8 位与 128"),
+        answer_index=1,
+        explain="双精度为 1+11+52，偏移量 $2^{11-1}-1 = 1023$。"
+        "C 项的 1024 是 $2^{10}$，常见误记。",
+    ),
+    ConceptQuestion(
+        qid="Q042",
+        tag="ieee-offset",
+        section="2-4-1",
+        stem="IEEE 754 单精度数 `0 10000010 01010000000000000000000` 的真值是（  ）",
+        options=("5.25", "10.5", "21.0", "1.05"),
+        answer_index=1,
+        explain="阶码 10000010 为 130，减去偏移量 127 得 3；"
+        "尾数含隐含位为 1.0101 即 1.3125；$1.3125 \\times 2^3 = 10.5$。",
+    ),
+    ConceptQuestion(
+        qid="Q043",
+        tag="ieee-special",
+        section="2-4-1",
+        stem="IEEE 754 中，若要表示 +0，则（  ）",
+        options=(
+            "阶码全 0，尾数全 0，符号位 0",
+            "阶码全 0，尾数全 0，符号位 1",
+            "阶码全 1，尾数全 0",
+            "阶码全 0，尾数最高位为 1",
+        ),
+        answer_index=0,
+        explain="阶码与尾数全 0、符号位为 0 表示 +0；符号位为 1 则表示 −0。"
+        "二者在数值比较中相等。",
+    ),
+    ConceptQuestion(
+        qid="Q044",
+        tag="ieee-special",
+        section="2-4-1",
+        stem="关于 IEEE 754 的非规格化数，下列说法正确的是（  ）",
+        options=(
+            "尾数隐含的整数位为 1",
+            "尾数隐含的整数位为 0，配合最小阶码可表示更接近 0 的数",
+            "只能表示正数",
+            "其阶码字段全为 1",
+        ),
+        answer_index=1,
+        explain="非规格化数的阶码字段全 0，隐含整数位为 0（不是 1），"
+        "使可表示的绝对值从 $2^{-126}$ 平滑延伸到 0 附近。",
+    ),
+    ConceptQuestion(
+        qid="Q045",
+        tag="overflow-detect",
+        section="2-3-6",
+        stem="补码加减运算中，判断溢出的三种常用方法不包括（  ）",
+        options=(
+            "根据运算结果的符号位判断",
+            "采用双符号位（变形补码）",
+            "最高数值位进位与符号位进位异或",
+            "比较两个操作数的绝对值大小",
+        ),
+        answer_index=3,
+        explain="前三种都是标准溢出检测法。比较绝对值大小并不能判断补码加减是否溢出，"
+        "因为溢出只取决于同号相加（或异号相减）的结果是否越界。",
+    ),
+    ConceptQuestion(
+        qid="Q046",
+        tag="overflow-detect",
+        section="2-3-6",
+        stem="两个补码表示的数相加，下列情况中一定不会发生溢出的是（  ）",
+        options=("两正数相加", "两负数相加", "一正一负相加", "两数绝对值相等"),
+        answer_index=2,
+        explain="异号相加的绝对值不会超过两数中较大的绝对值，结果必在值域内。"
+        "同号相加才可能越界，符号位判断法正是基于这一点。",
+    ),
+    ConceptQuestion(
+        qid="Q047",
+        tag="shift-diff",
+        section="2-3-6",
+        stem="8 位无符号数 10110010 逻辑左移 1 位后是（  ）",
+        options=("01100100", "01011001", "11001000", "01100101"),
+        answer_index=0,
+        explain="逻辑左移最高位移出并丢弃，最低位补 0："
+        "10110010 左移得 01100100。",
+    ),
+    ConceptQuestion(
+        qid="Q048",
+        tag="shift-diff",
+        section="2-3-6",
+        stem="循环移位与逻辑移位的关键差别在于（  ）",
+        options=(
+            "循环移位不改变数值大小",
+            "循环移位把移出的位补到另一端，信息不丢失",
+            "循环移位只能右移",
+            "循环移位不改变符号位",
+        ),
+        answer_index=1,
+        explain="循环移位把移出的位回填到另一端，因此各二进制位的总数不变；"
+        "逻辑移位则丢弃移出位、空位补 0。",
+    ),
+    ConceptQuestion(
+        qid="Q049",
+        tag="divisor-method",
+        section="2-3-6",
+        stem="原码除法中，若被除数绝对值大于等于除数绝对值，则（  ）",
+        options=(
+            "商一定溢出，需先做溢出判断",
+            "商为定点小数且必然小于 1",
+            "余数一定为负",
+            "结果不受影响",
+        ),
+        answer_index=0,
+        explain="定点小数除法的商也必须落在定点小数可表示范围内，"
+        "因此要求被除数绝对值小于除数绝对值；否则商会上溢，须先行判断并拒绝。",
+    ),
+    ConceptQuestion(
+        qid="Q050",
+        tag="divisor-method",
+        section="2-3-6",
+        stem="补码不恢复余数除法中，商的末位通常（  ）",
+        options=("按规则精确求出", "恒置为 1", "恒置为 0", "取余数的符号位"),
+        answer_index=1,
+        explain="该算法的商末位采用「恒置 1」处理，使商的误差不超过一个末位单位，"
+        "因此验算时 $商 \\times 除数 + 余数$ 与真值允许相差至多一个 ulp。",
+    ),
+    ConceptQuestion(
+        qid="Q051",
+        tag="c-type-width",
+        section="2-1",
+        stem="C 语言中 `(unsigned char)-1` 的值是（  ）",
+        options=("-1", "0", "255", "128"),
+        answer_index=2,
+        explain="unsigned char 为 1 字节无符号，值域 0~255。"
+        "−1 按模 $2^8$ 截断得 255。",
+    ),
 )
 
 
@@ -429,24 +735,34 @@ def gen(rng: random.Random, used: set[str] | None = None) -> Item:
     """抽一道概念选择题（规格 §4.4 ①）。
 
     `used` 为已出题的 qid 集合，用于在题库内做去重。
+
+    **选项顺序在生成时打乱**：题库字面量里的 ``answer_index`` 保持原序不变，
+    以便人工复核时按原序对照；但每次出题的正确答案位置随机，
+    避免学生靠选项位置猜答案（题库字面量的正确项分布天然偏斜）。
     """
     used = used or set()
     pool = [q for q in BANK if q.qid not in used] or list(BANK)
     q = rng.choice(pool)
 
+    order = list(range(4))
+    rng.shuffle(order)
+    shuffled = tuple(q.options[i] for i in order)
+    answer_index = order.index(q.answer_index)
+
     letters = "ABCD"
     options_md = "\n".join(
-        f"   {letters[i]}. {opt}" for i, opt in enumerate(q.options)
+        f"   {letters[i]}. {opt}" for i, opt in enumerate(shuffled)
     )
     stem_md = f"{q.stem}\n{options_md}"
 
     answer_md = (
-        f"**{letters[q.answer_index]}**（{q.options[q.answer_index]}）\n"
+        f"**{letters[answer_index]}**（{shuffled[answer_index]}）\n"
         f"   解析：{q.explain}"
     )
 
     def check() -> bool:
-        return q.check()
+        # 打乱后仍须结构合法，且标注的正确项确实是原题的正确项
+        return q.check() and shuffled[answer_index] == q.options[q.answer_index]
 
     return Item(
         id=f"M1:{q.qid}",
